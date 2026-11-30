@@ -147,3 +147,5 @@ npm run build
 | `public/.htaccess` | HTTPS yönlendirme ve önbellek |
 | `src/style.css` | Koyu, yüksek kontrastlı yerleşim |
 | `public/data/istanbul-fallback.json` | İstanbul çevresi yedek OSM çıktısı |
+
+Araştırma notları ve kararlar [`docs/`](docs/) klasöründedir.
