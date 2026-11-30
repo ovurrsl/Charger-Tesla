@@ -121,6 +121,37 @@ describe("istasyon ayrıştırma", () => {
     expect(matchesFilter(station!, { ...all, superchargerOnly: true })).toBe(false);
   });
 
+  it("watt (W) biçimli güç değerlerini kW'a çevirir", () => {
+    const ac = parseElement({
+      type: "node",
+      id: 6,
+      lat: 41,
+      lon: 29,
+      tags: {
+        amenity: "charging_station",
+        name: "Watt Test",
+        "socket:type2": "2",
+        "socket:type2:output": "22000 W",
+      },
+    });
+    expect(ac?.maxKw).toBe(22);
+
+    const tiny = parseElement({
+      type: "node",
+      id: 7,
+      lat: 41,
+      lon: 29,
+      tags: {
+        amenity: "charging_station",
+        name: "Düşük Güç",
+        "socket:type2": "1",
+        "socket:type2:output": "500 W",
+      },
+    });
+    expect(tiny?.maxKw).toBe(0.5);
+    expect(matchesFilter(tiny!, { ...all, minKw: 50 })).toBe(false);
+  });
+
   it("İstanbul yedek listesinde gerçek ağlar vardır", () => {
     const raw = JSON.parse(
       readFileSync(new URL("../public/data/istanbul-fallback.json", import.meta.url), "utf8"),

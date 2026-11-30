@@ -41,7 +41,7 @@ export class StationFetchError extends Error {
 export async function loadStations(lat: number, lon: number, radius: number, hooks?: Hooks): Promise<LoadResult> {
   const cached = await lookupCache(lat, lon, radius);
   const withExtras = async (stations: Station[]) => mergeStations(stations, await extrasNear(lat, lon, radius));
-  if (cached?.fresh && cached.record.stations.length > 0) {
+  if (cached?.fresh) {
     return { stations: await withExtras(cached.record.stations), stale: false, notice: null, radius: cached.record.radius };
   }
   if (cached && cached.record.stations.length > 0) {
@@ -191,8 +191,12 @@ function loadExtras(): Promise<Station[]> {
 }
 
 async function loadFallback(): Promise<Station[]> {
-  const response = await fetch(FALLBACK.url);
-  if (!response.ok) return [];
-  const data = (await response.json()) as OverpassResponse;
-  return Array.isArray(data.elements) ? parseElements(data.elements) : [];
+  try {
+    const response = await fetch(FALLBACK.url);
+    if (!response.ok) return [];
+    const data = (await response.json()) as OverpassResponse;
+    return Array.isArray(data.elements) ? parseElements(data.elements) : [];
+  } catch {
+    return [];
+  }
 }

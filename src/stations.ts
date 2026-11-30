@@ -171,8 +171,8 @@ function applyEstimate(connectors: Connector[], kw: number, capacity: string | u
 }
 
 function estimateAcKw(voltageRaw: string | undefined, ampRaw: string | undefined): number | null {
-  const voltage = parseKw(voltageRaw);
-  const amperage = parseKw(ampRaw);
+  const voltage = parseNumber(voltageRaw);
+  const amperage = parseNumber(ampRaw);
   if (voltage == null || amperage == null) return null;
   if (voltage < 100 || voltage > 1000 || amperage < 6 || amperage > 500) return null;
   const kw = voltage >= 380 ? (voltage * amperage * Math.sqrt(3)) / 1000 : (voltage * amperage) / 1000;
@@ -189,15 +189,29 @@ function parseCount(raw: string | undefined): number {
   return Number.isFinite(value) && value > 0 ? value : 0;
 }
 
-function parseKw(raw: string | undefined): number | null {
+function parseNumber(raw: string | undefined): number | null {
   if (!raw) return null;
   const nums = raw.match(/\d+(?:[.,]\d+)?/g);
   if (!nums) return null;
   const values = nums
     .map((n) => Number.parseFloat(n.replace(",", ".")))
-    .filter((n) => n > 0 && n < 1000);
+    .filter((n) => Number.isFinite(n) && n > 0 && n <= 1000);
   if (values.length === 0) return null;
   return Math.max(...values);
+}
+
+function parseKw(raw: string | undefined): number | null {
+  if (!raw) return null;
+  const values: number[] = [];
+  for (const match of raw.matchAll(/(\d+(?:[.,]\d+)?)\s*(mw|kw|w)?(?![a-z])/gi)) {
+    const base = Number.parseFloat((match[1] ?? "").replace(",", "."));
+    if (!Number.isFinite(base) || base <= 0) continue;
+    const unit = (match[2] ?? "kw").toLowerCase();
+    const kw = unit === "w" ? base / 1000 : unit === "mw" ? base * 1000 : base;
+    if (kw > 0 && kw < 1000) values.push(kw);
+  }
+  if (values.length === 0) return null;
+  return Math.round(Math.max(...values) * 100) / 100;
 }
 
 function cleanOperator(raw: string): string {

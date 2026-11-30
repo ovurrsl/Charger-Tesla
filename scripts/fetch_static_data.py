@@ -129,6 +129,20 @@ def stations_from_geojson(raw: bytes) -> list[dict]:
     return stations
 
 
+SOCKET_PRIORITY = {"ccs": 3, "chademo": 2, "type2": 1, "other": 0}
+
+
+def socket_kind(raw: str | None) -> str:
+    socket = (raw or "").lower()
+    if "ccs" in socket or "combo" in socket:
+        return "ccs"
+    if "chademo" in socket:
+        return "chademo"
+    if "type" in socket or "tip 2" in socket or "tip2" in socket:
+        return "type2"
+    return "other"
+
+
 def stations_from_csv(raw: bytes) -> list[dict]:
     text = raw.decode("utf-8-sig", errors="replace")
     rows = list(csv.DictReader(io.StringIO(text)))
@@ -148,6 +162,9 @@ def stations_from_csv(raw: bytes) -> list[dict]:
         kw = number(pick(row, "soket_gucu", "guc", "kw", "power"))
         if kw and (current["kw"] is None or kw > current["kw"]):
             current["kw"] = kw
+        kind = socket_kind(pick(row, "soket_tipi", "soket", "connector"))
+        if SOCKET_PRIORITY[kind] > SOCKET_PRIORITY.get(current["sockets"], 0):
+            current["sockets"] = kind
         current["points"] = (current["points"] or 0) + 1
     return list(grouped.values())
 
@@ -160,8 +177,7 @@ def compact_official(props: dict, lat, lon, index: int) -> dict | None:
     name = pick(props, "istasyon_adi", "istasyonadi", "ad", "name", "title") or "Şarj istasyonu"
     operator = pick(props, "marka", "sarj_agi_isletmecisi", "isletmeci", "operator", "brand") or "Operatör bilinmiyor"
     kw = number(pick(props, "soket_gucu", "guc", "kw", "power_kw"))
-    socket = (pick(props, "soket_tipi", "soket", "connector") or "").lower()
-    kind = "ccs" if "ccs" in socket or "combo" in socket else "type2" if "type" in socket or "tip 2" in socket else "other"
+    kind = socket_kind(pick(props, "soket_tipi", "soket", "connector"))
     return {
         "id": f"epdk/{index}",
         "name": str(name).strip()[:80],
