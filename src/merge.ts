@@ -43,7 +43,7 @@ export function compactToStation(item: CompactStation): Station {
     points: item.points,
     status: item.status === "planned" ? "planned" : "unknown",
     fee: "yes",
-    hours: item.status === "open" ? null : null,
+    hours: null,
     access: null,
     address: item.address,
     website: item.website,
@@ -55,8 +55,10 @@ export function mergeStations(base: Station[], extras: Station[], meters = 120):
   const pairs: { baseIndex: number; extraIndex: number; distance: number }[] = [];
   base.forEach((station, baseIndex) => {
     extras.forEach((extra, extraIndex) => {
+      if (!compatible(station, extra)) return;
+      const limit = matchRadius(station, extra, meters);
       const distance = distanceMeters(station.lat, station.lon, extra.lat, extra.lon);
-      if (distance <= meters) pairs.push({ baseIndex, extraIndex, distance });
+      if (distance <= limit) pairs.push({ baseIndex, extraIndex, distance });
     });
   });
   pairs.sort((a, b) => a.distance - b.distance);
@@ -74,10 +76,43 @@ export function mergeStations(base: Station[], extras: Station[], meters = 120):
   const merged = base.map((station, index) => enriched.get(index) ?? station);
   extras.forEach((extra, index) => {
     if (usedExtra.has(index)) return;
-    const covered = base.some((station) => distanceMeters(station.lat, station.lon, extra.lat, extra.lon) <= meters);
+    const covered = base.some(
+      (station) =>
+        compatible(station, extra) &&
+        distanceMeters(station.lat, station.lon, extra.lat, extra.lon) <= matchRadius(station, extra, meters),
+    );
     if (!covered) merged.push(extra);
   });
   return merged;
+}
+
+function matchRadius(a: Station, b: Station, meters: number): number {
+  return a.supercharger && b.supercharger ? Math.round(meters * 1.75) : meters;
+}
+
+function compatible(base: Station, extra: Station): boolean {
+  const baseOp = normalizeOperator(base.operator);
+  const extraOp = normalizeOperator(extra.operator);
+  if (base.supercharger !== extra.supercharger) {
+    if (extra.supercharger) {
+      if (baseOp.includes("tesla")) return true;
+      return baseOp === "" && (base.maxKw == null || base.maxKw >= 50);
+    }
+    return extraOp.includes("tesla");
+  }
+  if (!baseOp || !extraOp) return true;
+  return baseOp.includes(extraOp) || extraOp.includes(baseOp);
+}
+
+function normalizeOperator(raw: string): string {
+  const cleaned = raw
+    .toLocaleLowerCase("tr-TR")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/ı/g, "i")
+    .replace(/[^a-z0-9]+/g, "");
+  if (!cleaned || cleaned === "operatorbilinmiyor") return "";
+  return cleaned;
 }
 
 function enrich(base: Station, extra: Station): Station {

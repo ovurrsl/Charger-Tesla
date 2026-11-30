@@ -90,7 +90,9 @@ let currentRadius = 18_000;
 let stations: NearbyStation[] = [];
 let selectedId: string | null = null;
 let loading = false;
+let loadingNote: string | null = null;
 let requestSeq = 0;
+let navSeq = 0;
 let fetchedAt: { lat: number; lon: number; radius: number } | null = null;
 let openedAt = 0;
 const markerById = new Map<string, L.Marker>();
@@ -119,9 +121,11 @@ async function boot(): Promise<void> {
   const saved = loadPlace();
   const initial = saved ?? ISTANBUL;
   current = initial;
-  map.setView([initial.lat, initial.lon], saved ? 12 : 12);
+  map.setView([initial.lat, initial.lon], 12);
   setStatus("Konum aranıyor…");
+  const seq = ++navSeq;
   const geo = await locate(4000);
+  if (seq !== navSeq) return;
   if (geo) {
     await goTo(geo, 13);
     return;
@@ -130,6 +134,7 @@ async function boot(): Promise<void> {
 }
 
 async function goTo(place: Place, zoom: number): Promise<void> {
+  navSeq++;
   current = place;
   savePlace(place);
   if (place.source === "geo") drawMe(place.lat, place.lon);
@@ -145,32 +150,38 @@ async function reload(radius: number): Promise<void> {
   const seq = ++requestSeq;
   const place = current;
   loading = true;
+  loadingNote = null;
   hideBanner();
   btnScan.hidden = true;
   setStatus(`${place.label} · istasyonlar aranıyor…`);
   let used = radius;
   const hooks = {
     onProgress: (message: string) => {
-      if (seq === requestSeq) setStatus(`${place.label} · ${message}`);
+      if (seq !== requestSeq) return;
+      loadingNote = message;
+      setStatus(`${place.label} · ${message}`);
     },
     onPreview: (preview: LoadResult) => {
       if (seq !== requestSeq) return;
-      applyLoaded(preview, place, `${place.label} · kayıtlı liste, güncelleniyor…`);
+      loadingNote = "kayıtlı liste, güncelleniyor…";
+      applyLoaded(preview, place, true);
     },
   };
   try {
     let result = await loadStations(place.lat, place.lon, used, hooks);
     if (seq !== requestSeq) return;
-    if (!result.stale && result.stations.length === 0 && used < 35_000) {
-      setStatus(`${place.label} · yakında kayıt yok, 35 km deneniyor…`);
+    if (!result.stale && result.stations.length === 0 && Math.max(used, result.radius) < 35_000) {
+      loadingNote = "yakında kayıt yok, 35 km deneniyor…";
+      setStatus(`${place.label} · ${loadingNote}`);
       used = 35_000;
       result = await loadStations(place.lat, place.lon, used, hooks);
       if (seq !== requestSeq) return;
     }
-    applyLoaded(result, place);
+    applyLoaded(result, place, false);
   } catch (error) {
     if (seq !== requestSeq) return;
     loading = false;
+    loadingNote = null;
     stations = [];
     fetchedAt = null;
     render();
@@ -178,8 +189,9 @@ async function reload(radius: number): Promise<void> {
   }
 }
 
-function applyLoaded(result: LoadResult, place: Place, statusOverride?: string): void {
-  loading = false;
+function applyLoaded(result: LoadResult, place: Place, preview = false): void {
+  loading = preview;
+  if (!preview) loadingNote = null;
   currentRadius = result.radius;
   stations = result.stations
     .map((station) => ({
@@ -192,7 +204,6 @@ function applyLoaded(result: LoadResult, place: Place, statusOverride?: string):
   if (result.notice) showBanner(result.notice, true);
   else hideBanner();
   render();
-  if (statusOverride) setStatus(statusOverride);
 }
 
 function render(): void {
@@ -206,7 +217,7 @@ function render(): void {
 
 function statusLine(shown: number): string {
   const total = stations.length;
-  if (loading) return `${current.label} · istasyonlar aranıyor…`;
+  if (loading) return `${current.label} · ${loadingNote ?? "istasyonlar aranıyor…"}`;
   const km = Math.round(currentRadius / 1000);
   if (total === 0) return `${current.label} · bu çevrede kayıt yok`;
   if (shown === 0) return `${current.label} · filtreye uyan yok`;
@@ -275,18 +286,19 @@ function drawList(shown: NearbyStation[]): void {
 
 function selectStation(station: NearbyStation, fromList: boolean): void {
   openedAt = performance.now();
+  const previous = selectedId;
   selectedId = station.id;
   fillCard(station);
   card.hidden = false;
   closeCity();
   highlightList(station.id);
+  if (previous && previous !== station.id) {
+    const prevMarker = markerById.get(previous);
+    const prevStation = stations.find((item) => item.id === previous);
+    if (prevMarker && prevStation) prevMarker.setIcon(pinIcon(prevStation, false));
+  }
   const marker = markerById.get(station.id);
   marker?.setIcon(pinIcon(station, true));
-  for (const [id, other] of markerById) {
-    if (id === station.id) continue;
-    const prev = stations.find((item) => item.id === id);
-    if (prev) other.setIcon(pinIcon(prev, false));
-  }
   const reveal = () => nudgeIntoView(station);
   if (fromList && marker) group.zoomToShowLayer(marker, reveal);
   else reveal();
@@ -374,7 +386,7 @@ function nudgeIntoView(station: NearbyStation): void {
   const zoom = map.getZoom();
   const cardHeight = card.offsetHeight || Math.round(map.getSize().y * 0.4);
   const shift = Math.round(Math.max(map.getSize().y * 0.18, cardHeight * 0.42));
-  const point = map.project([station.lat, station.lon], zoom).subtract([0, shift]);
+  const point = map.project([station.lat, station.lon], zoom).add([0, shift]);
   map.panTo(map.unproject(point, zoom), { animate: !reduce });
   updateScan();
 }
@@ -562,8 +574,10 @@ function setStatus(text: string): void {
 function bind(): void {
   btnLocate.addEventListener("click", () => {
     void (async () => {
+      const seq = ++navSeq;
       setStatus("Konum aranıyor…");
       const place = await locate(8000);
+      if (seq !== navSeq) return;
       if (!place) {
         setStatus(`${current.label} · konum alınamadı`);
         showBanner("Konum alınamadı. İzin kapalı olabilir; şehir seçerek devam edin.", false);
@@ -589,6 +603,7 @@ function bind(): void {
     void reload(radiusForZoom(map.getZoom()));
   });
   btnScan.addEventListener("click", () => {
+    navSeq++;
     const center = map.getCenter();
     current = { lat: center.lat, lon: center.lng, label: "Haritadaki bölge", source: "map" };
     savePlace(current);
